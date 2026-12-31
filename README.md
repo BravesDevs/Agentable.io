@@ -13,7 +13,7 @@
 
 </div>
 
-Agentable is a drag-and-drop canvas for building, running, and exposing AI workflows. Wire input, prompt, LLM, tool, database, embedding, vector, and output nodes, run the graph, then call the same flow over REST.
+Agentable is a drag-and-drop canvas for building and running AI workflows. Wire input, prompt, LLM, tool, database, embedding, vector, and output nodes, run the graph, then start the same flow over REST and stream the result.
 
 ---
 
@@ -48,7 +48,7 @@ flowchart TB
     Exec --> DB
 ```
 
-A run walks the graph in topological order. Annotation nodes (`shape`, `text`, `drawing`, `arrow`) are decorative and are stripped before execution. Each executed node emits `node-start`, optional `node-delta` tokens, and `node-end`. The run finishes with `run-complete`.
+A run walks the graph in topological order. Annotation nodes (`shape`, `text`, `drawing`, `arrow`) are decorative and are stripped before execution. Each executed node emits `node-start`, optional `node-delta` tokens or `node-replace` output, and `node-end`. The run finishes with `run-complete`. Run events are held in process memory, so a multi-instance deploy would need a shared store.
 
 ---
 
@@ -63,6 +63,8 @@ A run walks the graph in topological order. Annotation nodes (`shape`, `text`, `
 - Per-flow run API: `POST /api/v1/flows/:id/run` returns a `runId`, then `GET /api/v1/runs/:id/stream` carries the SSE events
 - Encrypted per-user provider keys, with environment-variable fallback for local development
 - Optional Langfuse tracing when `LANGFUSE_SECRET_KEY` is set
+
+The canvas is open without login. **Saved workflows** and **Account** require an Auth0 session. Flow and run routes currently have no auth, rate limit, or per-flow token check, and `GET /api/v1/flows` returns every stored flow.
 
 ---
 
@@ -147,7 +149,7 @@ Never commit `.env.local`.
 pnpm db:push
 ```
 
-This creates the Drizzle tables used by the app, including users, profiles, flows, runs, run nodes, API keys, vector stores, and embeddings.
+This creates the Drizzle tables used by the app, including users, profiles, flows, runs, run nodes, run events, API keys, vector stores, and embeddings. Embeddings are stored as JSON number arrays.
 
 ### 4. Start the app
 
@@ -198,6 +200,9 @@ data: {"nodeId":"llm-1","timestamp":1234567890}
 event: node-delta
 data: {"nodeId":"llm-1","token":"Hello"}
 
+event: node-replace
+data: {"nodeId":"tool-1","output":"{...}"}
+
 event: node-end
 data: {"nodeId":"llm-1","status":"done","durationMs":1240}
 
@@ -205,12 +210,14 @@ event: run-complete
 data: {"runId":"abc","status":"done"}
 ```
 
+The POST body can also include `graph`, `fileData`, and `sessionKeys`. If `graph` is omitted, the saved flow JSON is loaded from the database.
+
 Useful routes:
 
 | Method | Route | Purpose |
 | --- | --- | --- |
 | `GET/POST` | `/api/v1/flows` | List or create flows |
-| `GET/PUT/DELETE` | `/api/v1/flows/:id` | Read, update, or delete a flow |
+| `GET/PATCH/DELETE` | `/api/v1/flows/:id` | Read, update, or delete a flow |
 | `POST` | `/api/v1/flows/:id/run` | Start a run and return `{ runId }` |
 | `GET` | `/api/v1/runs/:id/stream` | Stream run events |
 | `GET/POST` | `/api/v1/keys` | Manage encrypted provider keys |
