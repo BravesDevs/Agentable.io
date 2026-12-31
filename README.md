@@ -1,52 +1,115 @@
-# Agentable — Visual AI Agent Builder
+<div align="center">
 
-A TypeScript-native drag-and-drop canvas for building, running, and deploying AI agents. Wire up LLMs, tools, memory, and file inputs visually — then ship as a live REST endpoint in one click.
+<img src="docs/hero.jpg" alt="Agentable hero banner" width="100%" />
+
+# Agentable
+
+**Visual AI agent builder**
+
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](#technology-stack)
+[![React](https://img.shields.io/badge/React-19-20232A?logo=react&logoColor=61DAFB)](#technology-stack)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](#technology-stack)
+[![Postgres](https://img.shields.io/badge/Neon-Postgres-00E599?logo=postgresql&logoColor=white)](#technology-stack)
+
+</div>
+
+Agentable is a drag-and-drop canvas for building, running, and exposing AI workflows. Wire input, prompt, LLM, tool, database, embedding, vector, and output nodes, run the graph, then call the same flow over REST.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Client
+      Canvas[React Flow canvas]
+      Auth[Auth0 session]
+    end
+
+    subgraph Next["Next.js App Router"]
+      API[API routes]
+      Exec[Graph executor]
+      SSE[SSE run stream]
+    end
+
+    subgraph Providers
+      LLM[Anthropic / OpenAI / Google / xAI / OpenRouter]
+    end
+
+    DB[(Neon Postgres)]
+
+    Canvas --> API
+    Auth --> API
+    API --> Exec
+    Exec --> LLM
+    Exec --> SSE
+    SSE --> Canvas
+    API --> DB
+    Exec --> DB
+```
+
+A run walks the graph in topological order. Annotation nodes (`shape`, `text`, `drawing`, `arrow`) are decorative and are stripped before execution. Each executed node emits `node-start`, optional `node-delta` tokens, and `node-end`. The run finishes with `run-complete`.
+
+---
 
 ## Features
 
-- **Visual canvas** — drag-and-drop nodes, animated SSE edge flow, real-time status indicators
-- **Multi-modal inputs** — Text, File (PDF, CSV, Excel, PPTX, code…), Image (vision), JSON, URL
-- **Live streaming** — tokens stream token-by-token into LLM nodes as they're generated
-- **Multi-provider LLMs** — Claude (Sonnet 4.6, Opus 4.7) and OpenAI (GPT-4o, GPT-4o mini) via Vercel AI SDK
-- **Tool nodes** — HTTP calls (GET/POST/PUT/DELETE) with response preview inline
-- **Output history** — every run saved; click any output node to browse past results
-- **SSE protocol** — `node-start` → `node-delta` → `node-end` → `run-complete` events
-- **Autosave** — graph persisted to Postgres (Neon) on every change with 600ms debounce
-- **REST endpoint** — every flow gets `POST /api/v1/flows/:id/run` out of the box
+- Visual canvas with animated edges and live node status
+- Multi-modal input: text, file, image, JSON, and URL
+- Streaming LLM nodes across Anthropic, OpenAI, Google, xAI, and OpenRouter
+- HTTP tool nodes and database query nodes
+- Embedding and vector-store nodes for retrieval
+- Autosaved flows in Neon Postgres
+- Per-flow REST endpoint: `POST /api/v1/flows/:id/run`
+- Encrypted per-user provider keys, with environment-variable fallback for local development
+- Optional Langfuse tracing when `LANGFUSE_SECRET_KEY` is set
 
 ---
 
-## Tech Stack
+## Node types
 
-| Layer | Package |
-|---|---|
-| Framework | Next.js 16.2.4 (App Router) |
-| Canvas | `@xyflow/react` v12 |
-| State | `zustand` + `useShallow` |
-| LLMs | `ai` (Vercel AI SDK v6) + `@ai-sdk/anthropic` + `@ai-sdk/openai` |
+| Node | Runtime behavior |
+| --- | --- |
+| **Input** | Accepts text, file, image, JSON, or URL |
+| **Prompt** | Interpolates upstream values into a template |
+| **LLM** | Calls the selected provider and streams tokens |
+| **Tool** | Makes an HTTP request and returns the response |
+| **Database** | Runs a configured query and returns rows |
+| **Embedding** | Embeds text with the selected provider |
+| **Vector** | Stores or queries embeddings for a flow |
+| **Output** | Captures the final result |
+| **Memory / MCP / RAG / Guardrail** | Present in the type system. Unimplemented types currently pass context through. |
+| **Shape / Text / Drawing / Arrow** | Canvas annotations only |
+
+---
+
+## Technology stack
+
+| Layer | Choice |
+| --- | --- |
+| Framework | Next.js 16 App Router |
+| Canvas | `@xyflow/react` |
+| State | Zustand |
+| LLMs | Vercel AI SDK + provider adapters |
 | Agent runtime | `@mastra/core` |
-| Schema validation | `zod` |
-| Database | `@neondatabase/serverless` + `drizzle-orm` |
-| MCP protocol | `@modelcontextprotocol/sdk` |
-| Observability | `langfuse` |
-| Rate limiting | `@upstash/ratelimit` |
-| UI components | `shadcn/ui` + Tailwind CSS v4 |
-| Code editor | `@monaco-editor/react` |
-| Forms | `react-hook-form` + `@hookform/resolvers` |
+| Database | Neon serverless Postgres + Drizzle |
+| Auth | Auth0 |
+| UI | shadcn/ui + Tailwind CSS v4 |
+| Observability | Langfuse |
 
 ---
 
-## Local Setup
+## Run locally
 
 ### Prerequisites
 
 - Node.js 20+
-- pnpm (`npm i -g pnpm`)
-- A [Neon](https://neon.tech) Postgres database (free tier works)
-- An Anthropic API key and/or OpenAI API key
-- An [Auth0](https://auth0.com) tenant (free tier works)
+- pnpm
+- A [Neon](https://neon.tech) Postgres database
+- At least one LLM API key
+- An [Auth0](https://auth0.com) tenant for signed-in use
 
-### 1. Clone and install
+### 1. Install
 
 ```bash
 git clone https://github.com/BravesDevs/Agentable.io.git
@@ -54,56 +117,38 @@ cd Agentable.io
 pnpm install
 ```
 
-### 2. Environment variables
-
-Copy `sample.env` to `.env.local` in the project root:
+### 2. Configure environment
 
 ```bash
 cp sample.env .env.local
 ```
 
-Then fill in each value. Here's where to get them:
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | yes | Neon pooled Postgres URL |
+| `API_KEY_SECRET` | yes | Signs sessions and encrypts stored provider keys. Generate with `openssl rand -hex 32`. |
+| `DEV_USER_ID` | local | Local development user id. Defaults to `demo`. |
+| `AUTH0_DOMAIN` | signed-in use | Auth0 tenant domain |
+| `CLIENT_ID` | signed-in use | Auth0 application client id |
+| `CLIENT_SECRET` | signed-in use | Auth0 application client secret |
+| `ANTHROPIC_API_KEY` | one provider | Claude fallback key |
+| `OPENAI_API_KEY` | one provider | OpenAI fallback key |
+| `GOOGLE_API_KEY` | optional | Gemini fallback key |
+| `XAI_API_KEY` | optional | Grok fallback key |
+| `OPENROUTER_API_KEY` | optional | OpenRouter fallback key |
+| `LANGFUSE_SECRET_KEY` | optional | Enables Langfuse tracing |
 
-```env
-# Database — Neon serverless Postgres
-# Get from: https://console.neon.tech → create project → Connection Details → copy the pooled connection string
-DATABASE_URL="postgres://user:password@ep-xxx.neon.tech/dbname?sslmode=require"
+Never commit `.env.local`.
 
-# Anthropic (Claude) API key
-# Get from: https://console.anthropic.com/settings/keys → "Create Key"
-ANTHROPIC_API_KEY="sk-ant-..."
-
-# OpenAI API key
-# Get from: https://platform.openai.com/api-keys → "Create new secret key"
-OPENAI_API_KEY="sk-..."
-
-# Secret used to sign/verify per-flow API tokens for the public /api/v1/flows/:id/run endpoint
-# Generate locally with: `openssl rand -hex 32`
-API_KEY_SECRET="<random-64-char-hex-string>"
-
-# Local development user id (single-user mode — matches NEXT_PUBLIC_DEV_USER_ID convention)
-# Any non-empty string works for local dev, e.g. "demo" or your email
-DEV_USER_ID="demo"
-
-# Auth0 Configuration
-# Create a tenant at https://manage.auth0.com → Applications → Create Application
-# Choose "Regular Web Application" and grab the values from the application's Settings tab.
-AUTH0_DOMAIN="your-tenant.us.auth0.com"   # Settings → Domain
-CLIENT_ID="..."                            # Settings → Client ID
-CLIENT_SECRET="..."                        # Settings → Client Secret
-```
-
-> **Tip:** Never commit `.env.local`. It's already gitignored. The `sample.env` file in the repo is the source of truth for the variable list — keep it in sync if you add new vars.
-
-### 3. Push the database schema
+### 3. Push the schema
 
 ```bash
 pnpm db:push
 ```
 
-This creates three tables: `flows`, `runs`, `run_events` plus a `pgvector` embeddings table for RAG.
+This creates the Drizzle tables used by the app, including users, profiles, flows, runs, run nodes, API keys, vector stores, and embeddings.
 
-### 4. Start the dev server
+### 4. Start the app
 
 ```bash
 pnpm dev
@@ -113,50 +158,17 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ---
 
-## Running a Flow
+## Build a flow
 
-1. **Add nodes** from the toolbar — Input, LLM, Output is the minimal working graph
-2. **Connect them** — drag from the bottom handle of one node to the top handle of the next
-3. **Configure** — click any node to open the sidebar:
-   - **Input node**: choose input type (Text / File / Image / JSON / URL), set allowed file extensions and max size
-   - **LLM node**: pick provider + model, set temperature, max tokens, and system prompt
-   - **Tool node**: set HTTP method, URL, headers, and body template
-4. **Click ▶ Run** — a dialog collects your input (text box, file picker, or image upload depending on type)
-5. Watch tokens stream live into the LLM node; the Output node shows the result with a run history
-
----
-
-## Node Types
-
-| Node | Description |
-|---|---|
-| **Input** | Entry point — accepts Text, File, Image, JSON, or URL |
-| **Prompt** | Handlebars template that interpolates `{{input}}` and other variables |
-| **LLM** | Calls Claude or GPT with streaming; shows thinking dots + live token count |
-| **Tool** | HTTP request node with inline response/status preview |
-| **Memory** | Conversation buffer — keeps last N turns in context |
-| **Output** | Captures final result; click to browse full run history |
-
----
-
-## Supported File Types (Input node)
-
-| Category | Extensions |
-|---|---|
-| Documents | `.pdf` `.doc` `.docx` `.odt` `.rtf` `.txt` `.md` |
-| Spreadsheets | `.csv` `.tsv` `.xls` `.xlsx` `.ods` `.numbers` |
-| Presentations | `.ppt` `.pptx` `.odp` `.key` |
-| Data & Config | `.json` `.yaml` `.yml` `.toml` `.xml` `.env` `.ini` `.sql` |
-| Code | `.py` `.js` `.ts` `.jsx` `.tsx` `.html` `.css` `.sh` `.rb` `.go` `.rs` `.java` `.c` `.cpp` |
-| Images (vision) | `.jpg` `.jpeg` `.png` `.webp` `.gif` `.svg` |
-
-Images are passed as multimodal content to vision-capable models. Text and structured files are decoded and embedded in the prompt. Max upload size is configurable per node (default 5 MB).
+1. Open the canvas and add **Input**, **LLM**, and **Output**.
+2. Connect nodes from an output handle to the next input handle.
+3. Configure each node in the sidebar.
+4. Click **Run** and supply the input.
+5. Watch tokens stream into the LLM node. Open the output node to inspect the result.
 
 ---
 
 ## API
-
-Every saved flow exposes a public REST endpoint:
 
 ```bash
 curl -X POST http://localhost:3000/api/v1/flows/<flow-id>/run \
@@ -166,7 +178,7 @@ curl -X POST http://localhost:3000/api/v1/flows/<flow-id>/run \
 
 The response is an SSE stream:
 
-```
+```text
 event: node-start
 data: {"nodeId":"llm-1","timestamp":1234567890}
 
@@ -180,37 +192,36 @@ event: run-complete
 data: {"runId":"abc","status":"done"}
 ```
 
+Useful routes:
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET/POST` | `/api/v1/flows` | List or create flows |
+| `GET/PUT/DELETE` | `/api/v1/flows/:id` | Read, update, or delete a flow |
+| `POST` | `/api/v1/flows/:id/run` | Execute a flow |
+| `GET` | `/api/v1/runs/:id/stream` | Stream run events |
+| `GET/POST` | `/api/v1/keys` | Manage encrypted provider keys |
+
 ---
 
-## Project Structure
+## Project structure
 
-```
-agentable/
+```text
+Agentable.io/
 ├── app/
-│   ├── page.tsx                      # Canvas page
-│   └── api/v1/
-│       ├── flows/[id]/run/route.ts   # POST — start a run
-│       └── runs/[id]/stream/route.ts # GET  — SSE event stream
+│   ├── canvas/                 # editor
+│   ├── saved-workflows/        # saved flow list
+│   ├── account/                # profile and keys
+│   └── api/v1/                 # flows, runs, keys, vectors, db
 ├── components/
-│   ├── canvas/
-│   │   ├── Canvas.tsx                # ReactFlow wrapper
-│   │   ├── Toolbar.tsx               # Node palette + Run dialog
-│   │   └── NodeSidebar.tsx           # Per-node config panel
-│   └── nodes/                        # One component per node type
-├── store/index.ts                    # Zustand store (graph + run + ui)
-├── hooks/
-│   ├── useSSERunner.ts               # EventSource → Zustand
-│   └── useFlowPersist.ts             # Debounced autosave
+│   ├── canvas/                 # React Flow wrapper and toolbar
+│   └── nodes/                  # one component per node type
 ├── lib/
-│   ├── types.ts                      # Shared types (FlowGraph, FileData, SSEEvent…)
-│   ├── runtime/
-│   │   ├── execute.ts                # Graph executor (topological walk)
-│   │   ├── topoSort.ts               # Kahn's algorithm
-│   │   └── handlers/                 # llm.ts  input.ts  prompt.ts  output.ts
-│   └── db/
-│       ├── schema.ts                 # Drizzle schema
-│       └── client.ts                 # Neon client
-└── drizzle.config.ts
+│   ├── runtime/                # topo sort, executor, handlers
+│   ├── providers/              # model registry and key resolution
+│   └── db/                     # Drizzle schema and Neon client
+├── docs/hero.jpg
+└── sample.env
 ```
 
 ---
@@ -218,15 +229,13 @@ agentable/
 ## Commands
 
 ```bash
-pnpm dev          # Start dev server (Turbopack)
-pnpm build        # Production build
-pnpm start        # Start production server
-pnpm db:push      # Push Drizzle schema to Neon
-pnpm db:studio    # Open Drizzle Studio (database browser)
-eslint            # Lint (flat config)
+pnpm dev          # development server
+pnpm build        # production build
+pnpm start        # production server
+pnpm db:push      # push Drizzle schema
+pnpm db:studio    # Drizzle Studio
+pnpm lint         # ESLint
 ```
-
----
 
 ## License
 
