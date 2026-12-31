@@ -60,7 +60,7 @@ A run walks the graph in topological order. Annotation nodes (`shape`, `text`, `
 - HTTP tool nodes and database query nodes
 - Embedding and vector-store nodes for retrieval
 - Autosaved flows in Neon Postgres
-- Per-flow REST endpoint: `POST /api/v1/flows/:id/run`
+- Per-flow run API: `POST /api/v1/flows/:id/run` returns a `runId`, then `GET /api/v1/runs/:id/stream` carries the SSE events
 - Encrypted per-user provider keys, with environment-variable fallback for local development
 - Optional Langfuse tracing when `LANGFUSE_SECRET_KEY` is set
 
@@ -78,7 +78,8 @@ A run walks the graph in topological order. Annotation nodes (`shape`, `text`, `
 | **Embedding** | Embeds text with the selected provider |
 | **Vector** | Stores or queries embeddings for a flow |
 | **Output** | Captures the final result |
-| **Memory / MCP / RAG / Guardrail** | Present in the type system. Unimplemented types currently pass context through. |
+| **Memory** | Present on the canvas. The executor currently passes context through. |
+| **MCP / RAG / Guardrail** | Present in the type system only. They are not on the palette and are not executed. |
 | **Shape / Text / Drawing / Arrow** | Canvas annotations only |
 
 ---
@@ -91,7 +92,7 @@ A run walks the graph in topological order. Annotation nodes (`shape`, `text`, `
 | Canvas | `@xyflow/react` |
 | State | Zustand |
 | LLMs | Vercel AI SDK + provider adapters |
-| Agent runtime | `@mastra/core` |
+| Runtime | Custom topological executor in `lib/runtime/execute.ts` |
 | Database | Neon serverless Postgres + Drizzle |
 | Auth | Auth0 |
 | UI | shadcn/ui + Tailwind CSS v4 |
@@ -170,13 +171,25 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## API
 
+Start a run:
+
 ```bash
 curl -X POST http://localhost:3000/api/v1/flows/<flow-id>/run \
   -H "Content-Type: application/json" \
   -d '{"input": "Summarise this for me"}'
 ```
 
-The response is an SSE stream:
+The POST returns JSON:
+
+```json
+{ "runId": "abc" }
+```
+
+Then open the SSE stream:
+
+```bash
+curl -N http://localhost:3000/api/v1/runs/<run-id>/stream
+```
 
 ```text
 event: node-start
@@ -198,7 +211,7 @@ Useful routes:
 | --- | --- | --- |
 | `GET/POST` | `/api/v1/flows` | List or create flows |
 | `GET/PUT/DELETE` | `/api/v1/flows/:id` | Read, update, or delete a flow |
-| `POST` | `/api/v1/flows/:id/run` | Execute a flow |
+| `POST` | `/api/v1/flows/:id/run` | Start a run and return `{ runId }` |
 | `GET` | `/api/v1/runs/:id/stream` | Stream run events |
 | `GET/POST` | `/api/v1/keys` | Manage encrypted provider keys |
 
